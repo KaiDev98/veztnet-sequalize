@@ -1,0 +1,20 @@
+# ================================================================
+#  Dockerfile.test
+#  Image untuk menjalankan Unit Test PropShare (Mocha + Chai)
+#  Base: Node.js 20 Alpine (ringan, cocok untuk CI/testing)
+# ================================================================
+
+FROM node:20-alpine
+
+LABEL maintainer="PropShare Team — ITBi 2026"
+LABEL description="Unit Test Environment for VeztNet PropShare"
+
+WORKDIR /app
+
+COPY package.json ./
+
+RUN npm install
+
+COPY . .
+
+CMD ["npm", "test"]

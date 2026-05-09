@@ -1,0 +1,80 @@
+# ================================================================
+#  docker-compose.test.yml
+#  Orkestrasi 3 service test (1 per modul / anggota tim)
+# ================================================================
+
+version: "3.9"
+
+services:
+
+  # ──────────────────────────────────────────
+  #  SERVICE 1 : Module Auth (Rifki)
+  # ──────────────────────────────────────────
+  test-module1-auth:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    container_name: propshare_test_module1
+    command: npm run test:module1
+    volumes:
+      # Mount source agar perubahan lokal langsung terrefleksi
+      - ./src:/app/src:ro
+      - ./test/module1-auth:/app/test/module1-auth:ro
+    environment:
+      - NODE_ENV=test
+      - MODULE=auth
+    # Tidak restart otomatis — ini test runner, bukan server
+    restart: "no"
+
+  # ──────────────────────────────────────────
+  #  SERVICE 2 : Module Investor (Putri)
+  # ──────────────────────────────────────────
+  test-module2-investor:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    container_name: propshare_test_module2
+    command: npm run test:module2
+    volumes:
+      - ./src:/app/src:ro
+      - ./test/module2-investor:/app/test/module2-investor:ro
+    environment:
+      - NODE_ENV=test
+      - MODULE=investor
+    restart: "no"
+
+  # ──────────────────────────────────────────
+  #  SERVICE 3 : Module Marketplace (Ryan)
+  # ──────────────────────────────────────────
+  test-module3-marketplace:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    container_name: propshare_test_module3
+    command: npm run test:module3
+    volumes:
+      - ./src:/app/src:ro
+      - ./test/module3-marketplace:/app/test/module3-marketplace:ro
+    environment:
+      - NODE_ENV=test
+      - MODULE=marketplace
+    restart: "no"
+
+  # ──────────────────────────────────────────
+  #  SERVICE 4 : Run ALL Tests (opsional)
+  # ──────────────────────────────────────────
+  test-all:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    container_name: propshare_test_all
+    command: npm test
+    volumes:
+      - ./src:/app/src:ro
+      - ./test:/app/test:ro
+    environment:
+      - NODE_ENV=test
+    restart: "no"
+    profiles:
+      # Hanya dijalankan jika eksplisit dipanggil dengan --profile all
+      - all

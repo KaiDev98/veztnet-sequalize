@@ -1,0 +1,15 @@
+{
+  "name": "propshare-unit-tests",
+  "version": "1.0.0",
+  "description": "Unit Test VeztNet / PropShare Campus — Mocha + Chai",
+  "scripts": {
+  "test": "mocha",
+  "test:module1": "mocha \"test/module1-auth/**/*.test.js\"",
+  "test:module2": "mocha \"test/module2-investor/**/*.test.js\"",
+  "test:module3": "mocha \"test/module3-marketplace/**/*.test.js\""
+},
+  "devDependencies": {
+    "mocha": "^10.4.0",
+    "chai": "^4.4.1"
+  }
+}
