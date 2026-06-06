@@ -324,7 +324,7 @@ export default function MarketplaceInvestor() {
       try {
         setLoading(true);
         const [propsRes, listingsRes] = await Promise.allSettled([
-          api.get("/properties?limit=50"),
+          api.get("/properties/marketplace/investor"),
           api.get("/listings"),
         ]);
 
@@ -335,9 +335,10 @@ export default function MarketplaceInvestor() {
           uniqueProps = raw.filter(p => {
             if (seen.has(p.id)) return false;
             seen.add(p.id);
-            return p.status === "ACTIVE" || p.status === "FUNDED";
+            return p.status === "ACTIVE";
           });
           setProperties(uniqueProps);
+          console.log("Sample property:", uniqueProps[0]);
         }
         if (listingsRes.status === "fulfilled") {
           setListings(listingsRes.value.data?.data ?? []);
@@ -597,14 +598,43 @@ export default function MarketplaceInvestor() {
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                 {loading
                   ? [...Array(6)].map((_, i) => <Skeleton key={i} className="h-[500px]" />)
-                  : filteredPrimary.map(p => (
-                      <PropertyCard
-                        key={p.id} property={p} onInvest={handleInvest} investingId={investingId}
-                        isFavorite={favorites.has(p.id)} onToggleFavorite={handleToggleFavorite}
-                        onViewDetail={id => navigate(`/investor/property/${id}`)}
-                        ratingData={propertyRatings[p.id] ?? null} isLoadingRating={loadingRatings}
-                      />
-                    ))
+                  : filteredPrimary.length > 0
+                  ? filteredPrimary.map(p => (
+                    <PropertyCard
+                      key={p.id}
+                      property={p}
+                      onInvest={handleInvest}
+                      investingId={investingId}
+                      isFavorite={favorites.has(p.id)}
+                      onToggleFavorite={handleToggleFavorite}
+                      onViewDetail={id => navigate(`/investor/property/${id}`)}
+                      ratingData={propertyRatings[p.id] ?? null}
+                      isLoadingRating={loadingRatings}
+                    />
+                  ))
+                  : (
+                    <div className="col-span-3 flex flex-col items-center justify-center py-24 text-center">
+                      <div className="w-24 h-24 rounded-full bg-orange-50 dark:bg-orange-900/20 flex items-center justify-center mb-6">
+                        <span className="material-symbols-outlined text-5xl text-[#EC5B13]/40">storefront</span>
+                      </div>
+                      <h3 className="text-xl font-bold text-slate-700 dark:text-slate-300 mb-2">
+                        Belum Ada Properti Aktif
+                      </h3>
+                      <p className="text-slate-400 dark:text-slate-500 text-sm max-w-sm mb-1">
+                        Semua properti yang tersedia sudah <span className="font-bold text-emerald-500">fully funded</span> oleh investor.
+                      </p>
+                      <p className="text-slate-400 dark:text-slate-500 text-sm max-w-sm mb-8">
+                        Cek <span className="font-bold text-[#EC5B13]">Secondary Market</span> untuk membeli token resale dari investor lain.
+                      </p>
+                      <button
+                        onClick={() => setActiveTab("secondary")}
+                        className="flex items-center gap-2 bg-[#EC5B13] hover:bg-orange-700 text-white font-bold px-6 py-3 rounded-xl transition-all shadow-md shadow-[#EC5B13]/20"
+                      >
+                        <span className="material-symbols-outlined text-[20px]">sync_alt</span>
+                        Buka Secondary Market
+                      </button>
+                    </div>
+                  )
                 }
               </div>
             </>
@@ -632,7 +662,8 @@ export default function MarketplaceInvestor() {
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                 {loading
                   ? [...Array(6)].map((_, i) => <Skeleton key={i} className="h-[500px]" />)
-                  : filteredSecondary.map(listing => (
+                  : filteredSecondary.length > 0
+                  ? filteredSecondary.map(listing => (
                       <SecondaryListingCard
                         key={listing.id} listing={listing} onBuy={handleBuy} buyingId={buyingId}
                         currentUserId={user?.id} onViewDetail={id => navigate(`/investor/property/${id}`)}
@@ -640,6 +671,30 @@ export default function MarketplaceInvestor() {
                         isLoadingRating={loadingRatings}
                       />
                     ))
+                  : (
+                    // ── EMPTY STATE ──
+                    <div className="col-span-3 flex flex-col items-center justify-center py-24 text-center">
+                      <div className="w-24 h-24 rounded-full bg-orange-50 dark:bg-orange-900/20 flex items-center justify-center mb-6">
+                        <span className="material-symbols-outlined text-5xl text-[#EC5B13]/40">sync_alt</span>
+                      </div>
+                      <h3 className="text-xl font-bold text-slate-700 dark:text-slate-300 mb-2">
+                        Belum Ada Listing di Secondary Market
+                      </h3>
+                      <p className="text-slate-400 dark:text-slate-500 text-sm max-w-sm mb-1">
+                        Saat ini belum ada investor yang menjual token mereka di secondary market.
+                      </p>
+                      <p className="text-slate-400 dark:text-slate-500 text-sm max-w-sm mb-8">
+                        Cek <span className="font-bold text-[#EC5B13]">Primary Market</span> untuk membeli token properti langsung dari listing aktif.
+                      </p>
+                      <button
+                        onClick={() => setActiveTab("primary")}
+                        className="flex items-center gap-2 bg-[#EC5B13] hover:bg-orange-700 text-white font-bold px-6 py-3 rounded-xl transition-all shadow-md shadow-[#EC5B13]/20"
+                      >
+                        <span className="material-symbols-outlined text-[20px]">storefront</span>
+                        Buka Primary Market
+                      </button>
+                    </div>
+                  )
                 }
               </div>
             </>

@@ -355,19 +355,19 @@ export default function TenantMarketplace() {
         setError(null);
 
         const [propRes, rentalRes] = await Promise.allSettled([
-          api.get("/properties?limit=50"),
-          api.get("/rentals/my-rentals"),
-        ]);
+        api.get("/properties/marketplace/tenant"),  // ✅ route yang benar
+        api.get("/rentals/my-rentals"),
+      ]);
 
         let uniqueProps = [];
         if (propRes.status === "fulfilled") {
           const data = propRes.value.data?.data ?? [];
           const seen = new Set();
           uniqueProps = (Array.isArray(data) ? data : []).filter(p => {
-            if (seen.has(p.id)) return false;
-            seen.add(p.id);
-            return p.status === "ACTIVE";
-          });
+        if (seen.has(p.id)) return false;
+        seen.add(p.id);
+        return ["FUNDED", "READY_TO_RENT", "FULLY_OCCUPIED"].includes(p.status);
+      });
           setProperties(uniqueProps);
         } else {
           setError("Gagal memuat properti.");

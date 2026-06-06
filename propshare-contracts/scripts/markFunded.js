@@ -2,7 +2,7 @@
 require("dotenv").config({ path: "../backend/.env" });
 const hre = require("hardhat");
 
-const PROPERTY_ID = "5b301e66-27c7-416a-ac83-70c9138a31a9"; // ← ganti ini
+const PROPERTY_ID = "2870de1b-719f-48f5-be77-318c874182a9"; // ← ganti ini
 
 const FUNDING_ABI = [
   "function markAsFunded(string propertyId) external",

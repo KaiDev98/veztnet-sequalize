@@ -182,7 +182,7 @@ export default function InvestorTransactions() {
     <div className="flex min-h-screen bg-[#f8f6f6] dark:bg-[#221610]">
       <InvestorSidebar activeLabel="Transactions" />
 
-      <main className="flex-1">
+      <main className="flex-1 min-w-0 max-w-full overflow-hidden">
 
         {/* ── Header ── */}
         <InvestorHeader search={search} onSearch={setSearch} />
@@ -217,7 +217,7 @@ export default function InvestorTransactions() {
                     Total Invested
                   </p>
                   <div className="flex items-end gap-3">
-                    <h3 className="text-2xl font-black text-slate-900 dark:text-white truncate">
+                    <h3 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white truncate w-full block">
                       Rp {totalInvested.toLocaleString("id-ID")}
                     </h3>
                   </div>
@@ -307,8 +307,8 @@ export default function InvestorTransactions() {
           </div>
 
           {/* ── Transaction Table ── */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
-            <div className="overflow-x-auto">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm max-w-full">
+            <div className="overflow-x-auto w-full block">
               <table className="w-full text-left border-collapse">
                 <thead className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800">
                   <tr>

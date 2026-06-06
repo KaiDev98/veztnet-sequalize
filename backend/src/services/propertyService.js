@@ -60,17 +60,15 @@ const findAll = async ({ search, category, status, page = 1, limit = 10 }) => {
   };
 };
 
+const { validate: isUUID } = require('uuid');
+
 const findById = (id) => {
+  if (!isUUID(id)) return Promise.resolve(null);
+
   return Property.findByPk(id, {
     include: [
-      {
-        model: PropertyImage,
-        as:    'images',
-      },
-      {
-        model: Room,
-        as:    'rooms',
-      },
+      { model: PropertyImage, as: 'images' },
+      { model: Room,          as: 'rooms'  },
       {
         model:      User,
         as:         'owner',

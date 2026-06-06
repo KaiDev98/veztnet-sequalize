@@ -1,12 +1,13 @@
 const propertyService = require('../services/propertyService');
 const { Property, PropertyImage, Investment, Notification, User } = require('../models');
-const { Op }      = require('sequelize');
-const sequelize   = require('../config/db');
-const { ethers }  = require('ethers');
+const { Op }     = require('sequelize');
+const sequelize  = require('../config/db');
+const { ethers } = require('ethers');
 
 // ─── Blockchain helpers ───────────────────────────────────────────────────────
 const FUNDING_ABI = [
   "function registerProperty(string propertyId, address owner, uint256 fundingTarget, uint256 totalTokens) external",
+  "function markAsFunded(string propertyId) external",
   "function withdrawFunds(string propertyId) external",
   "function properties(string) external view returns (string,address,uint256,uint256,uint256,uint256,bool,bool,uint256)",
 ];
@@ -53,7 +54,32 @@ const registerPropertyOnChain = async (property) => {
   }
 };
 
+const markFundedOnChain = async (propertyId) => {
+  try {
+    if (!process.env.FUNDING_CONTRACT_ADDRESS || !process.env.DEPLOYER_PRIVATE_KEY) {
+      console.warn('[Chain] ENV tidak lengkap, skip markAsFunded');
+      return null;
+    }
+    const contract = getFundingContract();
+
+    const onChain = await contract.properties(propertyId);
+    if (onChain[6]) {
+      console.log(`[Chain] Property ${propertyId} sudah funded on-chain, skip`);
+      return null;
+    }
+
+    const tx = await contract.markAsFunded(propertyId);
+    await tx.wait(1);
+    console.log(`[Chain] markAsFunded ${propertyId} ✅ TX: ${tx.hash}`);
+    return tx.hash;
+  } catch (err) {
+    console.error('[markFundedOnChain]', err.message);
+    return null;
+  }
+};
+
 // ─── GET /api/properties ──────────────────────────────────────────────────────
+// Dipakai Admin — bisa filter semua status
 const getAllProperties = async (req, res) => {
   try {
     const { search, category, status, page = 1, limit = 50 } = req.query;
@@ -61,8 +87,6 @@ const getAllProperties = async (req, res) => {
     const where = {};
 
     if (status && status !== 'ALL') where.status = status;
-
-    // ✅ Prisma: { contains, mode: 'insensitive' } → Sequelize: { [Op.iLike]: '%x%' }
     if (category) where.category = { [Op.iLike]: `%${category}%` };
     if (search) {
       where[Op.or] = [
@@ -74,18 +98,17 @@ const getAllProperties = async (req, res) => {
 
     const offset = (parseInt(page) - 1) * parseInt(limit);
 
-    // ✅ Prisma: findMany + skip/take → Sequelize: findAll + offset/limit
     const { count: total, rows: properties } = await Property.findAndCountAll({
       where,
       include: [
-  { model: PropertyImage, as: 'images',      attributes: ['url'], limit: 1 },
-  { model: Investment,    as: 'investments', attributes: ['id', 'tokenAmount', 'totalPaid'] },
-  { model: User,          as: 'owner',       attributes: ['id', 'fullName'] },
-  ],
-      order:  [['createdAt', 'DESC']],
+        { model: PropertyImage, as: 'images',      attributes: ['url'], limit: 1 },
+        { model: Investment,    as: 'investments', attributes: ['id', 'tokenAmount', 'totalPaid'] },
+        { model: User,          as: 'owner',       attributes: ['id', 'fullName'] },
+      ],
+      order:    [['createdAt', 'DESC']],
       offset,
-      limit:  parseInt(limit),
-      distinct: true, // ✅ penting agar count tidak dobel karena include
+      limit:    parseInt(limit),
+      distinct: true,
     });
 
     return res.status(200).json({
@@ -100,6 +123,122 @@ const getAllProperties = async (req, res) => {
     });
   } catch (error) {
     console.error('[getAllProperties]', error);
+    return res.status(500).json({ status: 'error', message: 'Internal server error' });
+  }
+};
+
+// ─── GET /api/properties/marketplace/investor ─────────────────────────────────
+// Hanya properti ACTIVE (sedang fundraising) yang tampil ke investor
+const getInvestorMarketplace = async (req, res) => {
+  try {
+    const { search, category, page = 1, limit = 20 } = req.query;
+
+    const where = { status: 'ACTIVE' };
+
+    if (category) where.category = { [Op.iLike]: `%${category}%` };
+    if (search) {
+      where[Op.or] = [
+        { title:       { [Op.iLike]: `%${search}%` } },
+        { location:    { [Op.iLike]: `%${search}%` } },
+        { description: { [Op.iLike]: `%${search}%` } },
+      ];
+    }
+
+    const offset = (parseInt(page) - 1) * parseInt(limit);
+
+    const { count: total, rows: properties } = await Property.findAndCountAll({
+      where,
+      include: [
+        { model: PropertyImage, as: 'images',      attributes: ['url'], limit: 1 },
+        { model: Investment,    as: 'investments', attributes: ['id', 'tokenAmount', 'totalPaid'] },
+        { model: User,          as: 'owner',       attributes: ['id', 'fullName'] },
+      ],
+      order:    [['createdAt', 'DESC']],
+      offset,
+      limit:    parseInt(limit),
+      distinct: true,
+    });
+
+    // Hitung persentase funding & sisa token untuk tiap properti
+    const data = properties.map((p) => {
+      const json       = p.toJSON();
+      const soldTokens = json.investments?.reduce((sum, inv) => sum + (inv.tokenAmount ?? 0), 0) ?? 0;
+      const fundingPct = json.fundingTarget > 0
+        ? Math.min((json.currentFunding / json.fundingTarget) * 100, 100)
+        : 0;
+      return {
+        ...json,
+        soldTokens,
+        availableTokens:   (json.totalTokens ?? 0) - soldTokens,
+        fundingPercentage: parseFloat(fundingPct.toFixed(2)),
+      };
+    });
+
+    return res.status(200).json({
+      status: 'success',
+      data,
+      meta: {
+        total,
+        page:       parseInt(page),
+        limit:      parseInt(limit),
+        totalPages: Math.ceil(total / parseInt(limit)),
+      },
+    });
+  } catch (error) {
+    console.error('[getInvestorMarketplace]', error);
+    return res.status(500).json({ status: 'error', message: 'Internal server error' });
+  }
+};
+
+// ─── GET /api/properties/marketplace/tenant ───────────────────────────────────
+// Hanya properti READY_TO_RENT dan FULLY_OCCUPIED yang tampil ke tenant
+const getTenantMarketplace = async (req, res) => {
+  try {
+    const { search, category, page = 1, limit = 20 } = req.query;
+
+    const where = {
+    status: { [Op.in]: ['FUNDED', 'READY_TO_RENT', 'FULLY_OCCUPIED'] },
+  };
+
+    if (category) where.category = { [Op.iLike]: `%${category}%` };
+    if (search) {
+      where[Op.or] = [
+        { title:    { [Op.iLike]: `%${search}%` } },
+        { location: { [Op.iLike]: `%${search}%` } },
+      ];
+    }
+
+    const offset = (parseInt(page) - 1) * parseInt(limit);
+
+    const { count: total, rows: properties } = await Property.findAndCountAll({
+      where,
+      include: [
+        { model: PropertyImage, as: 'images', attributes: ['url'], limit: 1 },
+        { model: User,          as: 'owner',  attributes: ['id', 'fullName'] },
+      ],
+      order:    [['createdAt', 'DESC']],
+      offset,
+      limit:    parseInt(limit),
+      distinct: true,
+    });
+
+    const data = properties.map((p) => ({
+      ...p.toJSON(),
+      isAvailable: p.status === 'READY_TO_RENT', // false = FULLY_OCCUPIED → frontend tampilkan label "Penuh"
+    }));
+
+    return res.status(200).json({
+      status: 'success',
+      data,
+      meta: { 
+        total,
+        page:       parseInt(page),
+        limit:      parseInt(limit),
+        totalPages: Math.ceil(total / parseInt(limit)),
+      },
+    });
+  } catch (error) {
+    console.error('[getTenantMarketplace]', error);
     return res.status(500).json({ status: 'error', message: 'Internal server error' });
   }
 };
@@ -157,12 +296,14 @@ const createProperty = async (req, res) => {
 };
 
 // ─── PATCH /api/properties/:id/status ────────────────────────────────────────
+// Dipakai Admin untuk mengubah status secara manual
 const updatePropertyStatus = async (req, res) => {
   try {
     const { id } = req.params;
     const { status, contractAddress } = req.body;
 
-    const allowed = ['ACTIVE', 'REJECTED', 'FUNDED'];
+    // ✅ Ditambah READY_TO_RENT dan FULLY_OCCUPIED
+    const allowed = ['ACTIVE', 'REJECTED', 'FUNDED', 'READY_TO_RENT', 'FULLY_OCCUPIED', 'INACTIVE'];
     if (!allowed.includes(status)) {
       return res.status(400).json({
         status:  'error',
@@ -177,16 +318,23 @@ const updatePropertyStatus = async (req, res) => {
 
     const updated = await propertyService.updateStatus(id, status, contractAddress);
 
+    // Jika Admin set ke ACTIVE → register on-chain
     if (status === 'ACTIVE') {
       const txHash = await registerPropertyOnChain(updated);
       if (txHash) {
-        // ✅ Prisma: update({ where, data }) → Sequelize: update(data, { where })
         await Property.update(
           { contractAddress: process.env.FUNDING_CONTRACT_ADDRESS },
           { where: { id } }
         );
         console.log(`[Chain] Property ${id} registered on-chain. TX: ${txHash}`);
       }
+    }
+
+    // Jika Admin manual set ke READY_TO_RENT → mark funded on-chain juga
+    if (status === 'READY_TO_RENT') {
+      markFundedOnChain(id).catch(err =>
+        console.error('[updatePropertyStatus] markFundedOnChain gagal:', err.message)
+      );
     }
 
     return res.status(200).json({
@@ -221,6 +369,15 @@ const claimFunds = async (req, res) => {
       return res.status(409).json({ status: 'error', message: 'Dana sudah pernah diklaim' });
     }
 
+    // ✅ Properti harus sudah READY_TO_RENT atau FUNDED agar bisa diklaim
+    const claimableStatuses = ['READY_TO_RENT', 'FUNDED', 'FULLY_OCCUPIED'];
+    if (!claimableStatuses.includes(property.status)) {
+      return res.status(400).json({
+        status:  'error',
+        message: 'Properti belum memenuhi syarat penarikan dana',
+      });
+    }
+
     try {
       const provider = new ethers.JsonRpcProvider(process.env.SEPOLIA_RPC_URL);
       const receipt  = await provider.getTransactionReceipt(txHash);
@@ -240,7 +397,6 @@ const claimFunds = async (req, res) => {
     );
     const updated = await Property.findByPk(id);
 
-    // ✅ Prisma: notification.create → Sequelize: Notification.create
     await Notification.create({
       userId:  req.user.id,
       type:    'PAYMENT',
@@ -291,7 +447,6 @@ const uploadPropertyImages = async (req, res) => {
       return res.status(403).json({ status: 'error', message: 'Akses ditolak' });
     }
 
-    // ✅ Prisma: createMany → Sequelize: bulkCreate
     await PropertyImage.bulkCreate(
       urls.map((url) => ({ propertyId: id, url }))
     );
@@ -322,7 +477,6 @@ const deletePropertyImage = async (req, res) => {
       return res.status(403).json({ status: 'error', message: 'Akses ditolak' });
     }
 
-    // ✅ Prisma: delete({ where: { id } }) → Sequelize: destroy({ where: { id } })
     await PropertyImage.destroy({ where: { id: imageId } });
 
     return res.status(200).json({ status: 'success', message: 'Gambar berhasil dihapus' });
@@ -369,7 +523,6 @@ const investProperty = async (req, res) => {
       });
     }
 
-    // ✅ Prisma: investment.aggregate({ _sum }) → Sequelize: sum()
     const soldTokens      = (await Investment.sum('tokenAmount', { where: { propertyId: id } })) ?? 0;
     const availableTokens = property.totalTokens - soldTokens;
 
@@ -384,7 +537,6 @@ const investProperty = async (req, res) => {
       ethers.toUtf8Bytes(`invest:${req.user.id}:${id}:${Date.now()}`)
     );
 
-    // ✅ Prisma: $transaction → Sequelize: sequelize.transaction()
     const investment = await sequelize.transaction(async (t) => {
       const inv = await Investment.create({
         investorId:  req.user.id,
@@ -402,17 +554,32 @@ const investProperty = async (req, res) => {
       return inv;
     });
 
-    // Cek apakah funding 100% setelah transaksi
+    // ✅ Cek fully funded → langsung READY_TO_RENT (bukan FUNDED)
+    // agar properti otomatis muncul di Tenant Marketplace
     const updatedProp = await Property.findByPk(id);
     if (
       updatedProp.fundingTarget > 0 &&
       updatedProp.currentFunding >= updatedProp.fundingTarget &&
       updatedProp.status === 'ACTIVE'
     ) {
-      await Property.update({ status: 'FUNDED' }, { where: { id } });
-      console.log(`[invest] Property ${id} FULLY FUNDED`);
+      await Property.update({ status: 'READY_TO_RENT' }, { where: { id } });
+      console.log(`[invest] Property ${id} → READY_TO_RENT ✅`);
+
+      // Mark on-chain (non-blocking, tidak gagalkan response jika error)
+      markFundedOnChain(id).catch(err =>
+        console.error('[invest] markFundedOnChain gagal:', err.message)
+      );
+
+      // Notifikasi ke owner bahwa propertinya fully funded
+      await Notification.create({
+        userId:  updatedProp.ownerId,
+        type:    'SYSTEM',
+        title:   'Properti Anda Fully Funded! 🎉',
+        message: `Properti "${updatedProp.title}" telah 100% didanai dan kini tampil di Tenant Marketplace.`,
+      });
     }
 
+    // Notifikasi ke investor
     await Notification.create({
       userId:  req.user.id,
       type:    'PAYMENT',
@@ -426,7 +593,7 @@ const investProperty = async (req, res) => {
       status:  'success',
       message: `Investasi berhasil! Kamu mendapatkan ${tokenAmount} token.`,
       data: {
-        ...investment.toJSON(), // ✅ Sequelize: gunakan .toJSON() saat spread object
+        ...investment.toJSON(),
         txHash,
         propertyTitle: property.title,
       },
@@ -439,6 +606,8 @@ const investProperty = async (req, res) => {
 
 module.exports = {
   getAllProperties,
+  getInvestorMarketplace, // ✅ baru
+  getTenantMarketplace,   // ✅ baru
   getPropertyById,
   createProperty,
   updatePropertyStatus,

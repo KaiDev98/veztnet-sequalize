@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useEffect, useRef, useState, useCallback } from "react";
-
+import { useMarketplaceProperties } from '../hooks/useMarketplaceProperties';
 // ─── Konfigurasi API ──────────────────────────────────────────────────────────
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api";
 
@@ -238,9 +238,9 @@ function JudulSeksi({ children, sub, center = false, className = "" }) {
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export default function LandingPage() {
   const [statsRef, statsInView] = useInView({ threshold: 0.25 }, true);
-  const [properti, setProperti] = useState([]);
+  const { properties, loading, error } = useMarketplaceProperties(3);
   const [ulasan, setUlasan] = useState([]);
-  const [loadingProperti, setLoadingProperti] = useState(true);
+  // const [loadingProperti, setLoadingProperti] = useState(true);
 
   const fetchUlasan = useCallback(async (propertiList) => {
     try {
@@ -258,26 +258,10 @@ export default function LandingPage() {
     }
   }, []);
 
-  useEffect(() => {
-    const init = async () => {
-      setLoadingProperti(true);
-      try {
-        const res = await fetch(`${API_BASE_URL}/properties?status=ACTIVE&limit=3`);
-        if (!res.ok) throw new Error("Network error");
-        const json = await res.json();
-        const list = json.data || [];
-        setProperti(list.slice(0, 3));
-        await fetchUlasan(list);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoadingProperti(false);
-      }
-    };
-    init();
-  }, [fetchUlasan]);
+    useEffect(() => {
+    if (properties.length > 0) fetchUlasan(properties);
+  }, [properties, fetchUlasan]);
 
-  const dataPropertiTampil = properti.length > 0 ? properti : DUMMY_PROPERTI;
 
   return (
     <div className="bg-white min-h-screen font-sans text-slate-900 overflow-x-hidden">
@@ -449,26 +433,57 @@ export default function LandingPage() {
       {/* ── Peluang Aktif ── */}
       {/* py-16 dirapatkan menjadi py-12 lg:py-16 */}
       <section id="peluang-aktif" className="py-12 lg:py-16 bg-white scroll-mt-20">
-        <div className="container mx-auto px-6 lg:px-12">
-          {/* Sejajar & Gap dikurangi (mb-6) */}
-          <div className="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
-            <div className="flex-1">
-              <JudulSeksi center={false}>
-                <h2 className="text-3xl lg:text-4xl font-extrabold text-slate-900 leading-tight">
-                  Layanan Modern dengan <span className="text-[#EC5B13]">Nilai Nyata</span>
-                </h2>
-              </JudulSeksi>
-            </div>
-            <Link to="/signin" className="shrink-0 bg-[#EC5B13] text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-orange-600 transition-colors flex items-center gap-1.5 shadow-sm">
-              Lihat Semua <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
-            </Link>
+      <div className="container mx-auto px-6 lg:px-12">
+        <div className="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
+          <div className="flex-1">
+            <JudulSeksi center={false}>
+              <h2 className="text-3xl lg:text-4xl font-extrabold text-slate-900 leading-tight">
+                Layanan Modern dengan <span className="text-[#EC5B13]">Nilai Nyata</span>
+              </h2>
+            </JudulSeksi>
           </div>
-
-          <div className="grid md:grid-cols-3 gap-6">
-            {dataPropertiTampil.map((p, i) => <PropertyCard key={p.id} property={p} delay={i * 100} />)}
-          </div>
+          <Link
+            to="/signin"
+            className="shrink-0 bg-[#EC5B13] text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-orange-600 transition-colors flex items-center gap-1.5 shadow-sm"
+          >
+            Lihat Semua
+            <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+          </Link>
         </div>
-      </section>
+
+        {/* State: loading */}
+        {loading && (
+          <div className="grid md:grid-cols-3 gap-6">
+            {[...Array(3)].map((_, i) => (
+              <div key={i} className="h-64 bg-slate-100 animate-pulse rounded-2xl" />
+            ))}
+          </div>
+        )}
+
+        {/* State: error */}
+        {!loading && error && (
+          <p className="text-center text-slate-400 py-10">
+            Gagal memuat properti. Coba refresh halaman.
+          </p>
+        )}
+
+        {/* State: data kosong */}
+        {!loading && !error && properties.length === 0 && (
+          <p className="text-center text-slate-400 py-10">
+            Belum ada properti aktif saat ini.
+          </p>
+        )}
+
+        {/* State: data tersedia */}
+        {!loading && !error && properties.length > 0 && (
+          <div className="grid md:grid-cols-3 gap-6">
+            {properties.map((p, i) => (
+              <PropertyCard key={p.id} property={p} delay={i * 100} />
+            ))}
+          </div>
+        )}
+      </div>  
+    </section>
 
       {/* ── Cara Kerja ── */}
       <section id="cara-kerja" className="py-12 lg:py-16 bg-[#F8F9FB] border-t border-slate-100 scroll-mt-20">

@@ -393,7 +393,7 @@ export default function InvestorPropertyDetail() {
   const fetchProperty = useCallback(async () => {
     try {
       setLoading(true);
-      setError(null);
+      setError(null); 
 
       const res = await api.get(`/properties/${id}`);
       const data = res.data?.data ?? res.data;
@@ -439,8 +439,21 @@ export default function InvestorPropertyDetail() {
   const tokensSold  = tokenPrice > 0 ? Math.floor(fundedAmt / tokenPrice) : 0;
   const tokensLeft  = totalTokens - tokensSold;
   const mainImg     = resolveMainImage(property?.images);
-  const legalDocUrl = property?.ipfsLegalDoc    ?? null;
-  const contractAddr= property?.contractAddress ?? null;
+
+  const PINATA_GATEWAY = "https://lavender-rainy-muskox-903.mypinata.cloud";
+
+const rawLegalDoc = property?.ipfsLegalDoc ?? null;
+const contractAddr = property?.contractAddress ?? null;
+
+// Parse CID(s) — support format "cid1|cid2"
+const legalDocs = rawLegalDoc
+  ? rawLegalDoc.split("|").filter(Boolean).map((cid, i) => ({
+      cid,
+      url: cid.startsWith("http") ? cid : `${PINATA_GATEWAY}/ipfs/${cid}`,
+      label: i === 0 ? "Sertifikat Hak Milik (SHM)" : "Izin Mendirikan Bangunan (IMB)",
+      icon: i === 0 ? "verified_user" : "architecture",
+    }))
+  : [];
 
   const tokensToMint = amount && tokenPrice > 0
     ? (parseFloat(amount) / tokenPrice).toFixed(4)
@@ -893,29 +906,39 @@ export default function InvestorPropertyDetail() {
                     </div>
 
                     {/* Legal & Info Kontrak */}
-                    {!loading && (legalDocUrl || contractAddr) && (
+                    {/* Legal & Info Kontrak */}
+                    {!loading && (legalDocs?.length > 0 || contractAddr) && (
                       <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
                         <h3 className="text-lg font-bold mb-4 text-slate-900 dark:text-white">Legalitas & Kontrak</h3>
 
                         <div className="space-y-3">
-                          {legalDocUrl && (
+                          {/* Legal Docs dari IPFS */}
+                          {legalDocs?.map((doc) => (
                             <a
-                              href={legalDocUrl}
+                              key={doc.cid}
+                              href={doc.url}
                               target="_blank"
                               rel="noreferrer"
                               className="flex items-center justify-between p-3 rounded-xl border border-slate-100 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors group"
                             >
                               <div className="flex items-center gap-3">
-                                <span className="material-symbols-outlined text-orange-600 bg-orange-50 dark:bg-orange-900/20 p-2 rounded-lg">description</span>
+                                <span className="material-symbols-outlined text-orange-600 bg-orange-50 dark:bg-orange-900/20 p-2 rounded-lg">
+                                  {doc.icon}
+                                </span>
                                 <div>
-                                  <p className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-orange-600 transition-colors">Dokumen Legal Properti</p>
-                                  <p className="text-[10px] text-slate-400 font-medium">PDF • Tersimpan di IPFS</p>
+                                  <p className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-orange-600 transition-colors">
+                                    {doc.label}
+                                  </p>
+                                  <p className="text-[10px] text-slate-400 font-mono">
+                                    IPFS: {doc.cid.slice(0, 10)}…{doc.cid.slice(-6)}
+                                  </p>
                                 </div>
                               </div>
                               <span className="material-symbols-outlined text-slate-300 text-sm">open_in_new</span>
                             </a>
-                          )}
+                          ))}
 
+                          {/* Smart Contract */}
                           {contractAddr && (
                             <a
                               href={`https://etherscan.io/address/${contractAddr}`}

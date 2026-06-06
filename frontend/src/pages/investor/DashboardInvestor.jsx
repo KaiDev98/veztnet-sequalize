@@ -227,7 +227,7 @@ export default function DashboardInvestor() {
         const [portfolioRes, dividendRes, propertiesRes] = await Promise.allSettled([
           api.get("/investments/my-portfolio"),
           api.get("/dividends/history"),
-          api.get("/properties?limit=50"),
+          api.get("/properties/marketplace/investor")
         ]);
 
         if (portfolioRes.status === "fulfilled") {

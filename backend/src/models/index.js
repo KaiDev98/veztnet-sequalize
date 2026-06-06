@@ -1,5 +1,5 @@
 // models/index.js
-const sequelize = require('../config/db'); // ← 1 instance saja dari config
+const sequelize = require('../config/db'); 
 
 // ─── Import Models ────────────────────────────────────────────────────
 const User               = require('./User')(sequelize);

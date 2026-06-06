@@ -1,8 +1,10 @@
-const express = require('express');
-const router  = express.Router();
+const express      = require('express');
+const router       = express.Router();
 const { Property } = require('../models');
 const {
   getAllProperties,
+  getInvestorMarketplace, // ✅ baru
+  getTenantMarketplace,   // ✅ baru
   getPropertyById,
   createProperty,
   updatePropertyStatus,
@@ -15,8 +17,12 @@ const {
 const { protect }   = require('../middlewares/authMiddleware');
 const { roleGuard } = require('../middlewares/roleMiddleware');
 
-// ─── Public ───────────────────────────────────────────────────────────────────
-router.get('/', getAllProperties);
+// ─── Marketplace routes — HARUS di atas /:id agar tidak tertangkap sbg param ──
+// Investor: hanya tampilkan properti ACTIVE (sedang fundraising)
+router.get('/marketplace/investor', getInvestorMarketplace);
+
+// Tenant: hanya tampilkan properti READY_TO_RENT dan FULLY_OCCUPIED
+router.get('/marketplace/tenant', getTenantMarketplace);
 
 // ─── Owner — route SPESIFIK harus di atas /:id ───────────────────────────────
 router.get('/my-listings',            protect, roleGuard('OWNER'), getMyListings);
@@ -24,13 +30,12 @@ router.post('/',                      protect, roleGuard('OWNER'), createPropert
 router.post('/:id/images',            protect, roleGuard('OWNER'), uploadPropertyImages);
 router.delete('/:id/images/:imageId', protect, roleGuard('OWNER'), deletePropertyImage);
 
-// ─── PATCH /api/properties/:id/claim — Owner tarik dana ──────────────────────
+// ─── Owner — klaim dana setelah properti READY_TO_RENT ────────────────────────
 router.patch('/:id/claim', protect, roleGuard('OWNER'), async (req, res) => {
   try {
     const { id }                            = req.params;
     const { txHash, amount, walletAddress } = req.body;
 
-    // Cek properti milik owner yang sedang login
     const property = await Property.findOne({
       where: { id, ownerId: req.user.id },
     });
@@ -42,7 +47,6 @@ router.patch('/:id/claim', protect, roleGuard('OWNER'), async (req, res) => {
       });
     }
 
-    // Cek sudah pernah diklaim — cegah double claim
     if (property.isClaimed) {
       return res.status(400).json({
         status:  'error',
@@ -50,21 +54,15 @@ router.patch('/:id/claim', protect, roleGuard('OWNER'), async (req, res) => {
       });
     }
 
-    // Cek eligibility — funding harus >= target
-    const isFunded =
-      property.status === 'FUNDED' ||
-      (property.status === 'ACTIVE' &&
-        (property.currentFunding ?? 0) >= (property.fundingTarget ?? 1) &&
-        property.fundingTarget > 0);
-
-    if (!isFunded) {
+    // ✅ Hanya properti yang sudah READY_TO_RENT atau FULLY_OCCUPIED yang bisa diklaim
+    const claimableStatuses = ['READY_TO_RENT', 'FUNDED', 'FULLY_OCCUPIED'];
+    if (!claimableStatuses.includes(property.status)) {
       return res.status(400).json({
         status:  'error',
         message: 'Properti belum memenuhi syarat penarikan (funding belum 100%)',
       });
     }
 
-    // Update properti → tandai sudah diklaim
     await property.update({
       isClaimed:     true,
       claimedAt:     new Date(),
@@ -78,7 +76,6 @@ router.patch('/:id/claim', protect, roleGuard('OWNER'), async (req, res) => {
       message: 'Dana berhasil diklaim',
       data:    property,
     });
-
   } catch (err) {
     console.error('[properties/claim]', err);
     return res.status(500).json({ status: 'error', message: err.message });
@@ -88,10 +85,11 @@ router.patch('/:id/claim', protect, roleGuard('OWNER'), async (req, res) => {
 // ─── Investor — beli token properti ──────────────────────────────────────────
 router.post('/:id/invest', protect, investProperty);
 
-// ─── Admin ────────────────────────────────────────────────────────────────────
-router.patch('/:id/status', protect, roleGuard('ADMIN'), updatePropertyStatus);
+// ─── Admin — kelola semua properti ───────────────────────────────────────────
+router.get('/',              protect, roleGuard('ADMIN'), getAllProperties);
+router.patch('/:id/status',  protect, roleGuard('ADMIN'), updatePropertyStatus);
 
-// ─── Public — HARUS PALING BAWAH ─────────────────────────────────────────────
+// ─── Public — detail properti — HARUS PALING BAWAH ───────────────────────────
 router.get('/:id', getPropertyById);
 
 module.exports = router;
